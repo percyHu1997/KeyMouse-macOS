@@ -113,7 +113,7 @@ final class BoardModel: ObservableObject {
                 notice("已写入并回读确认")
             } else {
                 if base == nil { selection=VKey.editable.first(where:{pair.0.key($0) != pair.0.key($0,original:true)}) ?? 0 }
-                draft=pair.0; notice(pair.0.version=="0108" ? "已从键盘读取设置" : "仅支持写入 0108 固件，当前为只读。")
+                draft=pair.0; notice(pair.0.version=="0108" ? "已从键盘读取设置" : "当前版本仅支持读取设置。保存配置需要键盘固件版本为 0108。")
             }
             base=pair.0
         case .failure(let error):

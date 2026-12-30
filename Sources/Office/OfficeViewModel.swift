@@ -155,7 +155,7 @@ final class OfficeViewModel: ObservableObject {
             let alert = NSAlert()
             let deviceName = page.device == .aj199 ? "AJ199" : "75V5"
             alert.messageText = "应用到\(deviceName) 的\(page.title)？"
-            let summary = "此为实验性写入。将先保存备份，再写入并回读。请保持设备唤醒，期间不要拔出接收器。"
+            let summary = "保存配置前会自动备份，完成后回读核对。请保持设备唤醒，期间不要拔出接收器。"
             let detail = page == .keys ? "键位表分 9 包发送，中断可能导致部分键位改变。" : ""
             alert.informativeText = summary + detail
             alert.addButton(withTitle: "取消")
