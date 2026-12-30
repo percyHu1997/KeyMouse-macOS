@@ -2,6 +2,8 @@
 
 [返回首页](../README.md) · [使用指南](guide.md) · [实测结果](verification.md)
 
+新增设备请先看[适配指南](adaptation.md)和[项目约定](../AGENTS.md)。只需要复制提示词可直接回到[首页](../README.md)。
+
 ## 本地构建
 
 在 Mac 上安装包含 Swift 编译器和 macOS SDK 的 Xcode 或 Command Line Tools。2.4.6 使用 Apple Swift 5.9.2 验证，最低部署系统为 macOS 14。无需额外安装 Swift 包、Homebrew 依赖或厂商驱动。
@@ -27,9 +29,9 @@ open "build/键鼠设置.app"
 - AJ199 和 75V5 的页面切换、草稿校验、刷新与写入由 [OfficeViewModel.swift](../Sources/Office/OfficeViewModel.swift) 协调。新增读写路径时，同时覆盖取消、断连、回读失败以及跨设备草稿隔离。
 - 使用 `./test.sh` 运行离线测试，使用 `git diff --check` 检查空白字符。提交前检查未跟踪文件，确保补丁包含新的源码和应用资源。
 
-## 新设备只读检查
+## AJ199 和 75V5 只读检查
 
-唤醒两台设备并授予当前构建输入监控权限。在仓库目录执行下列命令。该模式只输出型号、页名、通过校验的字节数或错误原因，不打印映射内容。请先退出其他版本。
+`--check-office` 只覆盖 AJ199 和 75V5。唤醒这两台设备并授予当前构建输入监控权限。在仓库目录执行下列命令。该模式只输出型号、页名、通过校验的字节数或错误原因，不打印映射内容。请先退出其他版本。
 
 ```sh
 open -n -W -g --stdout "$PWD/build/check.log" "$PWD/build/键鼠设置.app" --args --check-office
