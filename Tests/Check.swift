@@ -1,11 +1,44 @@
 import Foundation
-@main enum Check {
+@main
+@MainActor
+enum Check {
     static var total = 0
     static func check(_ value: Bool, _ line: UInt = #line) {
         if !value {fatalError("Failed test at line \(line)")}
         total += 1
     }
     static func main() throws {
+        let pair = [0x25a7fa7c,0x25a72420]
+        check(OfficeStatus.select(.aj199,products:pair))
+        check(OfficeStatus.select(.yc300,products:pair))
+        check(!OfficeStatus.select(.aj199,products:pair + [0x1d57fa60]))
+        check(OfficeStatus.select(.yc300,products:pair + [0x1d57fa60]))
+        check(!OfficeStatus.select(.yc300,products:pair + [0x320f5088]))
+        check(!OfficeStatus.select(.yc300,products:pair + pair))
+        check(!OfficeStatus.select(.aj199,products:[]))
+        check(OfficeDevice.mouseRequest.count == 17 && OfficeDevice.mouseRequest.reduce(0,&+) == 0x55)
+        var aj:[UInt8] = [9,4,0,0,0,0,73,1] + Array(repeating:0,count:9)
+        check(OfficeDevice.mousePower(aj) == 174)
+        check(OfficeStatus().level(174).charging && OfficeStatus().level(174).percent == 73)
+        aj[1] = 3
+        check(OfficeDevice.mousePower(aj) == nil)
+        var yc = [UInt8](repeating:0,count:64)
+        check(OfficeDevice.keyboardPower(yc) == nil)
+        var identity = yc
+        identity[1] = 0xbe
+        identity[2] = 1
+        check(!OfficeDevice.is75V5(identity))
+        identity[5] = 1
+        check(OfficeDevice.is75V5(identity))
+        identity[1] = 0xbd
+        check(!OfficeDevice.is75V5(identity))
+        check(OfficeStatus(board:79).boardName == "75V5")
+        check(OfficeStatus(board:254).boardName != "75V5")
+        yc[1] = 79
+        check(OfficeDevice.keyboardPower(yc) == 79)
+        yc[2] = 1
+        check(OfficeDevice.keyboardPower(yc) == nil)
+        check(OfficeDevice.keyboardPower([]) == nil && OfficeDevice.mousePower([]) == nil)
         var d = try Report(.dpi,Array(factoryDPI.prefix(52)))
         var k = try Report(.keys,factoryButtons)
         check(d.active == 1 && d.dpi(d.active)==800)
@@ -94,6 +127,7 @@ import Foundation
         check(MenuLevel.keyboard(.unknown) == .unknown)
         check(MenuLevel.keyboard(.permission) == .permission)
         try checkKeyboard()
+        try checkOffice()
         checkMenu()
         checkLogin()
         print("PASS: \(total) assertions. No hardware writes.")

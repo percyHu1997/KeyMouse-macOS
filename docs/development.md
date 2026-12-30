@@ -4,7 +4,7 @@
 
 ## 本地构建
 
-在 Mac 上安装包含 Swift 编译器和 macOS SDK 的 Xcode 或 Command Line Tools。发布构建使用 Swift 6.3.3，最低部署系统为 macOS 14。无需额外安装 Swift 包、Homebrew 依赖或厂商驱动。
+在 Mac 上安装包含 Swift 编译器和 macOS SDK 的 Xcode 或 Command Line Tools。2.4.6 使用 Apple Swift 5.9.2 验证，最低部署系统为 macOS 14。无需额外安装 Swift 包、Homebrew 依赖或厂商驱动。
 
 ```sh
 git clone https://github.com/percyHu1997/KeyMouse-macOS.git
@@ -18,19 +18,38 @@ open "build/键鼠设置.app"
 
 `./build.sh` 生成应用图标，将鼠标图按显示尺寸缩小，分别优化编译两种架构，再用 `lipo` 合并。脚本使用本地临时签名并检查签名。可传入一个输出目录。正式使用前，先完全退出另一份同名应用，将选定的副本放入“应用程序”。系统可能要求重新授予[输入监控权限](guide.md)。
 
+## 代码检查与共用组件
+
+执行 `./scripts/review.sh` 可分别对应用和测试目标进行严格并发检查，将警告视为错误。该检查不会启动设置窗口。若已安装 SwiftFormat，脚本还会按仓库根目录的 `.swiftformat` 检查新增设备和共用界面模块及其对应测试。格式规则使用 SwiftFormat 0.64.8 验证。构建与运行应用无需安装格式化工具。
+
+- 在主线程更新菜单、窗口和编辑模型。设备队列仅交换不可变的配置快照，读写过程中避免占用主线程。
+- 侧栏、标签、设置行、颜色选择器和反馈提示使用 [SettingsUI.swift](../Sources/Shared/SettingsUI.swift) 的公共组件。设备专有字段留在各自的编辑页，按键坐标和显示共用同一份布局数据。
+- AJ199 和 75V5 的页面切换、草稿校验、刷新与写入由 [OfficeViewModel.swift](../Sources/Office/OfficeViewModel.swift) 协调。新增读写路径时，同时覆盖取消、断连、回读失败以及跨设备草稿隔离。
+- 使用 `./test.sh` 运行离线测试，使用 `git diff --check` 检查空白字符。提交前检查未跟踪文件，确保补丁包含新的源码和应用资源。
+
+## 新设备只读检查
+
+唤醒两台设备并授予当前构建输入监控权限。在仓库目录执行下列命令。该模式只输出型号、页名、通过校验的字节数或错误原因，不打印映射内容。请先退出其他版本。
+
+```sh
+open -n -W -g --stdout "$PWD/build/check.log" "$PWD/build/键鼠设置.app" --args --check-office
+cat build/check.log
+```
+
 ## 运行方式
 
 | 位置 | 职责 |
 | --- | --- |
 | [Sources/App](../Sources/App) | 选择启动模式、创建窗口、引导授权、管理登录项 |
 | [Sources/MenuBar](../Sources/MenuBar) | 管理状态栏图标、查询电量、按需创建编辑进程 |
-| [Sources/Shared](../Sources/Shared) | 在设备页面之间切换，共用自启开关 |
+| [Sources/Shared](../Sources/Shared) | 设备切换、共用侧栏、标签、灯效控件、设置面板和自启开关 |
 | [Sources/Mouse](../Sources/Mouse) | M600 Pro 接收器通信、配置校验与编辑 |
 | [Sources/Keyboard](../Sources/Keyboard) | VXE75 分包通信、板载配置与键盘布局 |
+| [Sources/Office](../Sources/Office) | AJ199 / 75V5 编解码、配置事务、共用草稿与编辑控件 |
 | [Assets](../Assets) | 应用元数据、图标绘制代码和鼠标插图 |
 | [Tests](../Tests) | 通过内存数据验证编解码、输入校验、菜单栏布局与启动判断 |
 
-**手动启动**时，主进程创建菜单栏图标，再以 `--settings-window` 启动同一可执行文件。窗口进程按需加载 SwiftUI，两进程通过匿名管道传递窗口指令和键盘电量。窗口打开时由窗口的串行队列处理键盘访问，避免与后台查询交错。
+**手动启动**时，主进程创建菜单栏图标，再以 `--settings-window` 启动同一可执行文件。窗口进程按需加载 SwiftUI，两进程通过匿名管道传递窗口指令与电量状态。AJ199 和 75V5 由菜单查询电量，窗口按需读取设置，两进程通过文件锁互斥访问。窗口打开时由窗口的串行队列处理键盘访问，避免与后台查询交错。
 
 **关窗后**，窗口进程退出并释放界面资源。菜单栏进程监听鼠标状态，定时短暂打开键盘厂商接口，查询电量后关闭。它不会读取完整配置或写入设备。
 

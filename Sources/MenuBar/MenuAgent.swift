@@ -3,7 +3,17 @@ import ServiceManagement
 
 // The menu process never constructs a SwiftUI scene. The on-demand editor runs
 // the same signed executable. Closing it also frees SwiftUI / image caches.
+@MainActor
 final class MenuAgent: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private let monitor = OfficeMonitor()
+    private var office = OfficeStatus()
+    private func publishOffice() {
+        try? commands?.write(contentsOf:Data([WindowCommand.office.rawValue,office.mouse,office.board,office.home]))
+    }
+    private var mouseName:String {office.mouse == OfficeStatus.absent ? "M600 Pro" : OfficeDevice.aj199.title}
+    private var boardName:String {office.board == OfficeStatus.absent ? "VXE75" : office.boardName}
+    private var currentMouse:MenuLevel {office.mouse == OfficeStatus.absent ? mouse : office.level(office.mouse)}
+    private var currentBoard:MenuLevel {office.board == OfficeStatus.absent ? keyboard : office.level(office.board)}
     private var item: NSStatusItem!
     private var mouse: MenuLevel = .unknown
     private var keyboard: MenuLevel = .unknown
@@ -25,9 +35,15 @@ final class MenuAgent: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         startsInMenu = startsInMenu || LoginItem.isLogin(NSAppleEventManager.shared().currentAppleEvent)
-            || CommandLine.arguments.contains("--menu-only")
+            || ProcessInfo.processInfo.arguments.contains("--menu-only")
         signal(SIGPIPE,SIG_IGN)
         item = NSStatusBar.system.statusItem(withLength:MenuIcon.size.width)
+        monitor.changed = { [weak self] snapshot in
+            self?.office = snapshot
+            self?.redraw()
+            self?.publishOffice()
+        }
+        monitor.start()
         item.autosaveName = "DeviceBattery"
         let menu = NSMenu()
         menu.autoenablesItems = false
@@ -44,14 +60,18 @@ final class MenuAgent: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return true
     }
     private func redraw() {
-        let text = "鼠标 M600 Pro　\(mouse.detail)\n键盘 VXE75　\(keyboard.detail)"
-        item.button?.image = MenuIcon.image(mouse,keyboard)
+        let text = "鼠标 \(mouseName)　\(currentMouse.detail)\n键盘 \(boardName)　\(currentBoard.detail)"
+        item.button?.image = MenuIcon.image(currentMouse,currentBoard)
         item.button?.toolTip = text
         item.button?.setAccessibilityLabel(text)
     }
     func menuNeedsUpdate(_ menu:NSMenu) {
         menu.removeAllItems()
-        for (symbol, text) in [("computermouse","M600 Pro　"+mouse.detail),("keyboard","VXE75　"+keyboard.detail)] {
+        var rows = [("computermouse",mouseName+"　"+currentMouse.detail)]
+        if office.both(false) {rows.append(("computermouse","M600 Pro　"+mouse.detail))}
+        rows.append(("keyboard",boardName+"　"+currentBoard.detail))
+        if office.both(true) {rows.append(("keyboard","VXE75　"+keyboard.detail))}
+        for (symbol, text) in rows {
             let row = menu.addItem(withTitle:text,action:nil,keyEquivalent:"")
             row.isEnabled = false
             row.image = NSImage(systemSymbolName:symbol,accessibilityDescription:nil)
@@ -68,7 +88,7 @@ final class MenuAgent: NSObject, NSApplicationDelegate, NSMenuDelegate {
         login.target = self
         login.state = status == .enabled ? .on : .off
         login.toolTip = "登录 Mac 时只显示菜单栏电量"
-        if keyboard == .permission {
+        if currentBoard == .permission || currentMouse == .permission || keyboard == .permission {
             action("打开输入监控设置…", #selector(inputSettings))
         }
         menu.addItem(.separator())
@@ -100,6 +120,7 @@ final class MenuAgent: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refresh()
     }
     @objc private func refresh() {
+        monitor.scan(force:true)
         watchMouse()
         pollKeyboard()
     }
@@ -129,7 +150,9 @@ final class MenuAgent: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private func laterMouse(_ delay:TimeInterval) {
         mouseTimer?.invalidate()
-        mouseTimer = Timer.scheduledTimer(withTimeInterval:delay,repeats:false) { [weak self] _ in self?.watchMouse() }
+        mouseTimer = Timer.scheduledTimer(withTimeInterval:delay,repeats:false) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.watchMouse() }
+        }
         mouseTimer?.tolerance = 1
     }
     private func updateKeyboard(_ power:KeyPower) {
@@ -140,7 +163,9 @@ final class MenuAgent: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private func scheduleKeyboard(_ delay:TimeInterval) {
         keyboardTimer?.invalidate()
-        keyboardTimer = Timer.scheduledTimer(withTimeInterval:delay,repeats:false) { [weak self] _ in self?.pollKeyboard() }
+        keyboardTimer = Timer.scheduledTimer(withTimeInterval:delay,repeats:false) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.pollKeyboard() }
+        }
         keyboardTimer?.tolerance = min(5,delay/10)
     }
     private func pollKeyboard() {
@@ -187,12 +212,13 @@ final class MenuAgent: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         editor=process
         commands=input.fileHandleForWriting
+        publishOffice()
         events=output.fileHandleForReading
         scheduleKeyboard(60)
         events?.readabilityHandler = { [weak self] source in
             let data=source.availableData
             if data.isEmpty {source.readabilityHandler=nil}
-            DispatchQueue.main.async {
+            DispatchQueue.main.async { [weak self] in
                 guard let self, self.events === source else {return}
                 if data.isEmpty {
                     self.commands=nil
@@ -217,7 +243,7 @@ final class MenuAgent: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let options=NSWorkspace.OpenConfiguration()
         options.createsNewApplicationInstance=true
         NSWorkspace.shared.openApplication(at:Bundle.main.bundleURL,configuration:options) { [weak self] _,error in
-            DispatchQueue.main.async {
+            DispatchQueue.main.async { [weak self] in
                 if let error {
                     self?.restart=false
                     self?.pollKeyboard()

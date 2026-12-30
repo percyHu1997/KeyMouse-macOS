@@ -27,7 +27,7 @@ struct KeyboardAccessError: LocalizedError {
     init(_ message: String) { errorDescription = message }
 }
 
-enum WindowCommand: UInt8 { case show = 1, refresh, quit, access, loginChanged }
+enum WindowCommand: UInt8 { case show = 1, refresh, quit, access, loginChanged, office }
 let quitBoth: UInt8 = 255
 let restartBoth: UInt8 = 254
 

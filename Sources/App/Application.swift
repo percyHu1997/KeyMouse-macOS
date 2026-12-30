@@ -2,7 +2,10 @@ import AppKit
 import SwiftUI
 
 @main
+@MainActor
 final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private let office = OfficeViewModel()
+    private var officeBytes:[UInt8]?
     private var window: NSWindow!
     private var model: Controller!
     private let board = BoardModel()
@@ -10,8 +13,12 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var restarting = false
     private let accessBuild = Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? ""
     static func main() {
+        if ProcessInfo.processInfo.arguments.contains("--check-office") {
+            OfficeSession.diagnose()
+            return
+        }
         let app = NSApplication.shared
-        let isEditor = CommandLine.arguments.contains("--settings-window")
+        let isEditor = ProcessInfo.processInfo.arguments.contains("--settings-window")
         let delegate:NSApplicationDelegate = isEditor ? Application() : MenuAgent()
         app.setActivationPolicy(isEditor ? .regular : .accessory)
         app.delegate = delegate
@@ -27,12 +34,13 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = true
         window.delegate = self
-        let host = NSHostingView(rootView:UtilityView(mouse:model,board:board))
+        let host = NSHostingView(rootView:UtilityView(mouse:model,board:board,office:office))
         host.sizingOptions = []
         window.contentView = host
         window.setContentSize(NSSize(width:796,height:558))
         window.center()
         signal(SIGPIPE,SIG_IGN)
+        office.access = { [weak self] in self?.openGuide() }
         board.showAccess = { [weak self] in self?.openGuide() }
         board.onPower = { [weak self] power in
             Self.emit(power.code)
@@ -50,11 +58,20 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         FileHandle.standardInput.readabilityHandler = { [weak self] source in
             let data=source.availableData
             if data.isEmpty { source.readabilityHandler=nil }
-            DispatchQueue.main.async {
+            DispatchQueue.main.async { [weak self] in
                 guard let self else {return}
                 if data.isEmpty { NSApp.terminate(nil); return }
                 for byte in data {
+                    if var bytes = self.officeBytes {
+                        bytes.append(byte)
+                        if bytes.count == 3 {
+                            self.office.status = OfficeStatus(mouse:bytes[0],board:bytes[1],home:bytes[2])
+                            self.officeBytes = nil
+                        } else { self.officeBytes = bytes }
+                        continue
+                    }
                     switch WindowCommand(rawValue:byte) {
+                    case .office: self.officeBytes = []
                     case .show: self.present()
                     case .refresh:
                         self.board.ping(autoLoad:NSApp.isActive && UserDefaults.standard.bool(forKey:"showVXE75"))
@@ -111,8 +128,8 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     private var exitConfirmed = false
     private func allowExit() -> Bool {
-        if model.writing || board.writing { NSSound.beep(); return false }
-        guard !exitConfirmed, board.hasChanges || Group.allCases.contains(where:model.changed) else { return true }
+        if model.writing || board.writing || office.writing { NSSound.beep(); return false }
+        guard !exitConfirmed, office.dirty || board.hasChanges || Group.allCases.contains(where: { model.changed($0) }) else { return true }
         let alert = NSAlert()
         alert.messageText = "放弃未应用的修改？"
         alert.informativeText = "关闭后，鼠标和键盘都保留上次写入的设置。"

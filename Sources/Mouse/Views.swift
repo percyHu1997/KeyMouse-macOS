@@ -179,24 +179,15 @@ struct MainView: View {
             VStack(alignment:.leading,spacing:0) {
                 HStack(spacing:22) {
                     ForEach(Group.allCases,id:\.self) { g in
-                        Button {
+                        SettingsTab(title:g.title,selected:model.page==g,changed:model.changed(g)) {
                             guard invalid.isEmpty else {return}
                             model.page = g; model.focusedButton = nil
                             if !model.failed { model.notify() }
-                        } label: {
-                            HStack(spacing:6) {
-                                Text(g.title).font(.system(size:17,weight:model.page == g ? .bold : .medium))
-                                if model.changed(g) { Circle().fill(Color.ink).frame(width:6,height:6) }
-                            }
-                            .foregroundStyle(model.page == g ? Color.primary : Color.secondary)
-                            .padding(.bottom,10).overlay(alignment:.bottom) {
-                                if model.page == g { Capsule().fill(Color.ink).frame(height:3) }
-                            }
-                        }.buttonStyle(.plain).disabled(model.busy != nil || (!invalid.isEmpty && g == .keys))
+                        }.disabled(model.busy != nil || (!invalid.isEmpty && g == .keys))
                     }
                     Spacer()
                     Button {
-                        if Group.allCases.contains(where:model.changed) || !invalid.isEmpty { model.confirmRefresh = true }
+                        if Group.allCases.contains(where: { model.changed($0) }) || !invalid.isEmpty { model.confirmRefresh = true }
                         else { reload() }
                     } label: { Image(systemName:"arrow.clockwise") }.help("从鼠标重新读取").disabled(!model.live)
                     options.padding(.leading,-13)
@@ -215,18 +206,10 @@ struct MainView: View {
                             if model.live { Button("重新读取") { reload() } }
                         }.padding(22).frame(maxWidth:.infinity,maxHeight:.infinity)
                     }
-                }.frame(height:347)
-                .background(Color(nsColor:.controlBackgroundColor),in:RoundedRectangle(cornerRadius:13))
-                .clipShape(RoundedRectangle(cornerRadius:13))
-                .overlay(RoundedRectangle(cornerRadius:13).stroke(Color.primary.opacity(0.09),lineWidth:1))
-                .disabled(model.busy != nil || model.locked || (!model.live && model.drafts[model.page] != nil))
+                }.settingsCard()
+                    .disabled(model.busy != nil || model.locked || (!model.live && model.drafts[model.page] != nil))
                 Spacer(minLength:6)
-                HStack(spacing:8) {
-                    if model.busy != nil {ProgressView().controlSize(.small)}
-                    else { Image(systemName:issue ? "exclamationmark.circle" : model.changed(model.page) ? "pencil.circle" : "checkmark.circle").foregroundStyle(issue ? Color.orange : Color.secondary) }
-                    Text(status).lineLimit(2).font(.system(size:12)).foregroundStyle(issue ? Color.primary : Color.secondary)
-                    Spacer(minLength:0)
-                }.frame(height:35)
+                SettingsFeedback(message: status, busy: model.busy != nil, issue: issue, changed: model.changed(model.page))
                 HStack {
                     if model.locked { Button("重新读取") { model.confirmRefresh = true }.disabled(!model.live) }
                     else {
@@ -238,9 +221,7 @@ struct MainView: View {
                         Text(model.page == .dpi ? "应用 DPI" : "应用按键映射").frame(minWidth:98)
                     }.buttonStyle(.borderedProminent).disabled(!canWrite)
                 }.controlSize(.large).padding(.top,7)
-            }
-            .padding(.horizontal,27).padding(.top,38).padding(.bottom,24).frame(width:558)
-            .background(Color(nsColor:.windowBackgroundColor))
+            }.settingsPane()
         }.frame(width:796,height:558).ignoresSafeArea().tint(.ink)
         .onAppear { model.activate() }
         .onChange(of:model.hardware.isEmpty) { _, empty in if empty {invalid = []; freshID = UUID()} }

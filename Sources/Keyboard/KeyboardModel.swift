@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 
+@MainActor
 final class BoardModel: ObservableObject {
     @Published var page: BoardPage = .settings
     @Published private(set) var base: VProfile?
@@ -49,9 +50,9 @@ final class BoardModel: ObservableObject {
     func ping(autoLoad:Bool = true) {
         guard !polling,busy == nil else {return}
         polling=true
-        queue.async { [weak self] in
+        queue.async { [self] in
             let result=Result {try VLink.connect().battery()}
-            DispatchQueue.main.async {
+            DispatchQueue.main.async { [weak self] in
                 guard let self else {return}
                 self.polling=false
                 guard self.busy == nil else {return}
@@ -74,9 +75,9 @@ final class BoardModel: ObservableObject {
     func load() {
         guard busy == nil else {return}
         busy="正在读取键盘设置…"
-        queue.async { [weak self] in
+        queue.async { [self] in
             let result=Result { try VLink.connect().snapshot() }
-            DispatchQueue.main.async { self?.finish(result,applied:nil) }
+            DispatchQueue.main.async { [weak self] in self?.finish(result,applied:nil) }
         }
     }
     func apply() {
@@ -86,7 +87,7 @@ final class BoardModel: ObservableObject {
         do {try target.validateEdit(from:old,page:p)} catch { notice(error.localizedDescription,issue:true);return }
         let wanted=target
         writing=true; busy="正在核对并备份键盘设置…"
-        queue.async { [weak self] in
+        queue.async { [self] in
             let result=Result {
                 let device=try VLink.connect()
                 return try device.apply(wanted,base:old,page:p,backup:{ snapshot in
@@ -94,10 +95,10 @@ final class BoardModel: ObservableObject {
                     try snapshot.save(url)
                     guard try VProfile.load(url) == snapshot else {throw MouseError("备份校验失败，已停止写入。")}
                 }, onWriting:{
-                    DispatchQueue.main.async {self?.busy="正在写入并从键盘回读…"}
+                    DispatchQueue.main.async { [weak self] in self?.busy="正在写入并从键盘回读…"}
                 })
             }
-            DispatchQueue.main.async {self?.finish(result,applied:p)}
+            DispatchQueue.main.async { [weak self] in self?.finish(result,applied:p)}
         }
     }
     private func finish(_ result:Result<(VProfile,VBattery?),Error>,applied:BoardPage?) {

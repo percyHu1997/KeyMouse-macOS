@@ -1,0 +1,8 @@
+# SwiftFormat 0.64.8. Layout only, with no code or API migration rules.
+--swiftversion 5.9
+--indent 4
+--maxwidth 116
+--semicolons never
+--wraparguments preserve
+--wrapcollections preserve
+--rules braces,blankLinesAtEndOfScope,blankLinesAtStartOfScope,blankLinesBetweenScopes,consecutiveBlankLines,consecutiveSpaces,indent,linebreakAtEndOfFile,semicolons,spaceAroundBraces,spaceAroundBrackets,spaceAroundComments,spaceAroundGenerics,spaceAroundOperators,spaceAroundParens,spaceInsideBraces,spaceInsideBrackets,spaceInsideGenerics,spaceInsideParens,trailingSpace,wrap,wrapArguments,wrapMultilineStatementBraces

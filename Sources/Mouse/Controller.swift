@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import Combine
+import os
 
 enum Status: Equatable {
     case unavailable(String), waiting, ready(Battery), sleeping, mismatch
@@ -57,22 +58,32 @@ enum Archive {
 
 // The worker owns the HID connection for its entire lifetime. SwiftUI only
 // exchanges immutable snapshots with it; a user command is never replayed.
-private final class Worker {
-    private let lock = NSLock()
-    private var pending: Operation?
-    private var done = false
-    private let send: (Update)->Void
-    init(callback: @escaping (Update)->Void) {
-        send = { update in DispatchQueue.main.async { callback(update) } }
+private final class Worker: Sendable {
+    private struct State: Sendable {
+        var pending: Operation?
+        var stopped = false
     }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
+    private let send: @Sendable (Update) -> Void
+
+    init(callback: @escaping @MainActor @Sendable (Update) -> Void) {
+        send = { @Sendable update in DispatchQueue.main.async { callback(update) } }
+    }
+
     func start() { Thread.detachNewThread { [self] in run() } }
-    func request(_ command: Operation) { lock.lock(); pending = command; lock.unlock() }
-    func stop() { lock.lock(); done = true; lock.unlock() }
+    func request(_ command: Operation) { state.withLock { $0.pending = command } }
+    func stop() { state.withLock { $0.stopped = true } }
+
     private func next() -> Operation? {
-        lock.lock(); defer { lock.unlock() }
-        let request = pending; pending = nil; return request
+        state.withLock { value in
+            defer { value.pending = nil }
+            return value.pending
+        }
     }
-    private var running: Bool { lock.lock(); defer { lock.unlock() }; return !done }
+
+    private var running: Bool { state.withLock { !$0.stopped } }
+
     private func run() {
         Thread.current.name = "M600 Pro · HID"
         var last: Status?
@@ -162,6 +173,7 @@ private final class Worker {
     }
 }
 
+@MainActor
 final class Controller: ObservableObject {
     @Published var status = Status.waiting
     @Published var hardware: [Group:Report] = [:]

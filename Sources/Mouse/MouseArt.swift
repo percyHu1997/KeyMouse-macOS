@@ -14,10 +14,20 @@ extension Color {
 // for the image and its six markers. #6 is the button behind the wheel.
 struct MouseArt: View {
     let selected: Int?
+    var aj199 = false
+    private static let perforated: NSImage? = {
+        guard let url = Bundle.main.url(forResource:"aj199",withExtension:"png",subdirectory:"Mouse") else {return nil}
+        return NSImage(contentsOf:url)
+    }()
     private static let image: NSImage? = {
         guard let url = Bundle.main.url(forResource:"porcelain",withExtension:"png",subdirectory:"Mouse") else { return nil }
         return NSImage(contentsOf:url)
     }()
+    // AJ199 slots 4 and 5 default to back and forward, respectively.
+    private static let ajButtons: [CGPoint] = [
+        CGPoint(x:317,y:355),CGPoint(x:705,y:355),CGPoint(x:514,y:326),
+        CGPoint(x:164,y:830),CGPoint(x:164,y:610),CGPoint(x:514,y:604)
+    ]
     private static let buttons: [CGPoint] = [
         CGPoint(x:317,y:355),CGPoint(x:705,y:355),CGPoint(x:514,y:332),
         CGPoint(x:166,y:619),CGPoint(x:179,y:829),CGPoint(x:515,y:553)
@@ -27,7 +37,7 @@ struct MouseArt: View {
             let scale = min(proxy.size.width/710, proxy.size.height/1376)
             let dx = proxy.size.width/2 - 507*scale
             let dy = proxy.size.height/2 - 775*scale
-            if let image = Self.image {
+            if let image = aj199 ? Self.perforated : Self.image {
                 Image(nsImage:image)
                     .renderingMode(.original).resizable().interpolation(.high)
                     .frame(width:1024*scale,height:1536*scale)
@@ -35,7 +45,7 @@ struct MouseArt: View {
                     .position(x:dx+512*scale,y:dy+768*scale)
             }
             if let i = selected, Self.buttons.indices.contains(i) {
-                let p = Self.buttons[i]
+                let p = aj199 ? Self.ajButtons[i] : Self.buttons[i]
                 Text(String(i+1))
                     .font(.system(size:12,weight:.bold,design:.rounded))
                     .foregroundStyle(.white).frame(width:22,height:22)
@@ -53,61 +63,20 @@ struct DevicePanel: View {
     @Binding var keyboard: Bool
     let blockSwitch: Bool
     var body: some View {
-        VStack(alignment:.leading,spacing:0) {
-            DevicePicker(keyboard:$keyboard).disabled(blockSwitch).padding(.bottom,17)
-            Text("D E L U X").font(.system(size:12,weight:.bold,design:.rounded)).foregroundStyle(Color.mint)
-            Text("M600 Pro").font(.system(size:29,weight:.bold,design:.rounded)).padding(.top,4)
-            HStack(spacing:7) {
-                Circle().fill(model.status.online ? Color.mint : Color.orange).frame(width:7,height:7)
-                Text(model.status.label)
-                Text("·").opacity(0.5)
-                Text("2.4 GHz").monospacedDigit()
-            }.font(.system(size:12,weight:.medium)).foregroundStyle(Color.white.opacity(0.82)).padding(.top,8)
-            Spacer()
+        let dpi = model.hardware[.dpi].map {String($0.dpi($0.active))} ?? "—"
+        let rate = model.pollingHz.map {"\($0) Hz"} ?? "—"
+        return DeviceSidebar(keyboard:$keyboard,blocked:blockSwitch,brand:"D E L U X",name:"M600 Pro",
+                      connected:model.status.online,status:model.status.label,
+                      battery:model.status.online ? .mouse(model.lastBattery) : .unknown,
+                      second:DeviceMetric("scope","当前 DPI",model.status.online && !model.locked ? dpi : "—"),
+                      third:DeviceMetric("waveform.path.ecg","回报率",model.status.online ? rate : "—",
+                                         help:"短按鼠标底部的小圆键切换回报率。这里仅显示读数。")) {
             MouseArt(selected:model.page == .keys ? model.focusedButton : nil)
                 .frame(width:174,height:194).frame(maxWidth:.infinity)
                 .background(RadialGradient(colors:[Color(rgb:0x494f76).opacity(0.6),.clear],center:.center,startRadius:35,endRadius:94))
             if model.page == .keys, let i = model.focusedButton {
                 Text(Report.labels[i]).font(.system(size:12,weight:.medium)).foregroundStyle(Color.mint).frame(maxWidth:.infinity).frame(height:25)
             } else { Color.clear.frame(height:25) }
-            Spacer()
-            VStack(spacing:10) {
-                HStack {
-                    Image(systemName:batterySymbol).foregroundStyle(Color.mint).font(.system(size:16)).frame(width:24)
-                    Text("电量").opacity(0.8)
-                    Spacer()
-                    Text(model.status.online ? (model.lastBattery?.text ?? "—") : "—").fontWeight(.semibold).monospacedDigit()
-                }
-                Rectangle().fill(.white.opacity(0.14)).frame(height:1)
-                HStack {
-                    Image(systemName:"scope").foregroundStyle(Color.mint).font(.system(size:16)).frame(width:24)
-                    Text("当前 DPI").opacity(0.8)
-                    Spacer()
-                    if model.status.online, !model.locked, let d = model.hardware[.dpi] {
-                        Text(String(d.dpi(d.active))).fontWeight(.semibold).monospacedDigit()
-                    } else { Text("—") }
-                }
-                Rectangle().fill(.white.opacity(0.14)).frame(height:1)
-                HStack {
-                    Image(systemName:"waveform.path.ecg").foregroundStyle(Color.mint).font(.system(size:16)).frame(width:24)
-                    Text("回报率").opacity(0.8)
-                    Spacer()
-                    if model.status.online, let hz = model.pollingHz {
-                        Text("\(hz) Hz").fontWeight(.semibold).monospacedDigit()
-                    } else { Text("—") }
-                }.help("短按鼠标底部的小圆键切换回报率。这里仅显示读数。")
-                Rectangle().fill(.white.opacity(0.14)).frame(height:1)
-                LoginSwitch()
-            }.font(.system(size:14))
         }
-        .padding(.horizontal,25).padding(.top,37).padding(.bottom,23)
-        .frame(width:238).foregroundStyle(.white)
-        .background(LinearGradient(colors:[Color(rgb:0x202639),Color(rgb:0x141828)],startPoint:.topLeading,endPoint:.bottomTrailing))
-    }
-    var batterySymbol: String {
-        guard model.status.online, let b = model.lastBattery else {return "battery.0percent"}
-        if b.state == 3 { return "battery.100percent.bolt" }
-        let n = b.percent ?? 0
-        return "battery.\(n > 85 ? 100 : n > 60 ? 75 : n > 35 ? 50 : n > 12 ? 25 : 0)percent"
     }
 }

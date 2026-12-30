@@ -4,7 +4,6 @@ private struct BoardSettings: View {
     @ObservedObject var model:BoardModel
     let p: VProfile
     private var enabled:Bool {p.effect != 0}
-    private let swatches=[0xff6668,0xffa345,0xffdb62,0x52dc92,0x3defff,0x487cff,0xbc74ff,0xffffff]
     private var chosenColor:Binding<Color> {
         Binding(get:{
             Color(.sRGB,red:Double(p.settings[6])/255,green:Double(p.settings[7])/255,blue:Double(p.settings[8])/255,opacity:1)
@@ -13,14 +12,6 @@ private struct BoardSettings: View {
             let rgb=[c.redComponent,c.greenComponent,c.blueComponent].map { UInt8(clamping:Int(($0*255).rounded())) }
             model.edit { $0.settings.replaceSubrange(6...8,with:rgb); $0.settings[5]=0 }
         })
-    }
-    private func line<Content:View>(_ title:String,_ icon:String,@ViewBuilder _ content:()->Content) -> some View {
-        HStack(spacing:10) {
-            Image(systemName:icon).foregroundStyle(Color.ink).frame(width:21)
-            Text(title).fontWeight(.medium)
-            Spacer(minLength:5)
-            content()
-        }.padding(.horizontal,18).frame(height:57)
     }
     private func scale(_ i:Int,_ label:String) -> some View {
         let v = Int(p.settings[i])
@@ -36,7 +27,7 @@ private struct BoardSettings: View {
     private var separator:some View { Divider().padding(.leading,18) }
     var body: some View {
         VStack(spacing:0) {
-            line("背光","lightbulb") {
+            settingsLine("背光","lightbulb") {
                 Text(enabled ? "已开启" : "已关闭").foregroundStyle(.secondary)
                 Toggle("启用背光",isOn:Binding(get:{enabled},set:{ new in
                     model.edit { d in
@@ -53,7 +44,7 @@ private struct BoardSettings: View {
                 })).labelsHidden().toggleStyle(.switch).controlSize(.small)
             }
             separator
-            line("灯光效果","sparkles") {
+            settingsLine("灯光效果","sparkles") {
                 Menu {
                     ForEach([6,5,1,2,3,4,7,8,9,10,11,12,13,14,15,16,17,18],id:\.self) { i in
                         Button { model.edit {$0.setEffect(i)} } label: {
@@ -62,36 +53,24 @@ private struct BoardSettings: View {
                         }
                     }
                 } label: { Text(enabled ? p.effectName : VProfile.effects.indices.contains(Int(p.settings[1])) ? VProfile.effects[Int(p.settings[1])] : "原有效果") }
-                    .menuStyle(.borderedButton).controlSize(.large).accessibilityLabel("灯光效果")
+                    .menuStyle(.borderedButton).controlSize(.large).fixedSize().accessibilityLabel("灯光效果")
             }.disabled(!enabled)
             separator
-            line("亮度","sun.max") {scale(2,"背光亮度")}.disabled(!enabled)
+            settingsLine("亮度","sun.max") {scale(2,"背光亮度")}.disabled(!enabled)
             separator
-            line("动态速度","speedometer") {scale(3,"灯效速度")}.disabled(!p.hasSpeed)
+            settingsLine("动态速度","speedometer") {scale(3,"灯效速度")}.disabled(!p.hasSpeed)
             separator
-            line("颜色","paintpalette") {
-                HStack(spacing:7) {
-                    ForEach(swatches,id:\.self) { rgb in
-                        let hex=String(format:"#%06X",rgb)
-                        Button {chosenColor.wrappedValue=Color(rgb:rgb)} label: {
-                            Circle().fill(Color(rgb:rgb)).frame(width:17,height:17)
-                                .overlay(Circle().stroke(Color.black.opacity(0.14),lineWidth:1))
-                                .padding(2).overlay(Circle().stroke(p.settings[5]==0 && p.colorHex==hex ? Color.ink : .clear,lineWidth:1.5))
-                        }.buttonStyle(.plain).accessibilityLabel(hex).help(hex)
-                    }
-                    ColorPicker("自定颜色",selection:chosenColor,supportsOpacity:false).labelsHidden().help(p.colorHex)
-                    Toggle("多彩",isOn:Binding(get:{p.settings[5]==1},set:{ on in model.edit {$0.settings[5]=on ? 1 : 0} }))
-                        .toggleStyle(.checkbox).padding(.leading,5)
-                }
+            settingsLine("颜色","paintpalette") {
+                LightColors(color:chosenColor,multi:Binding(get:{p.settings[5]==1},set:{on in model.edit {$0.settings[5]=on ? 1 : 0}}),hex:p.colorHex)
             }.disabled(!p.hasColor)
             separator
-            line("闲置休眠","moon") {
+            settingsLine("闲置休眠","moon") {
                 Menu {
                     ForEach(VProfile.sleeps,id:\.self) { seconds in
                         Button(VProfile.sleepLabel(seconds)) {model.edit {$0.setSleep(seconds)}}
                     }
                 } label: {Text(VProfile.sleepLabel(p.sleep))}
-                    .menuStyle(.borderedButton).controlSize(.large).accessibilityLabel("闲置休眠时间")
+                    .menuStyle(.borderedButton).controlSize(.large).fixedSize().accessibilityLabel("闲置休眠时间")
             }
         }
     }
@@ -192,7 +171,7 @@ private struct BoardLayout:View {
                 }
             }
         } label: {Text("更改映射")}
-            .menuStyle(.borderedButton).controlSize(.large)
+            .menuStyle(.borderedButton).controlSize(.large).fixedSize()
             .accessibilityLabel(original.label+" 的映射")
     }
     var body:some View {
@@ -246,15 +225,9 @@ struct BoardView:View {
     private var tabs:some View {
         HStack(spacing:22) {
             ForEach(BoardPage.allCases,id:\.self) { p in
-                Button {model.page=p} label: {
-                    HStack(spacing:6) {
-                        Text(p.rawValue).font(.system(size:17,weight:model.page==p ? .bold : .medium))
-                        if model.changed(p) {Circle().fill(Color.ink).frame(width:6,height:6)}
-                    }.foregroundStyle(model.page==p ? Color.primary : Color.secondary)
-                        .padding(.bottom,10).overlay(alignment:.bottom) {
-                            if model.page==p {Capsule().fill(Color.ink).frame(height:3)}
-                        }
-                }.buttonStyle(.plain).disabled(model.writing)
+                SettingsTab(title:p.rawValue,selected:model.page==p,changed:model.changed(p)) {
+                    model.page=p
+                }.disabled(model.writing)
             }
             Spacer()
             Button {
@@ -299,18 +272,10 @@ struct BoardView:View {
                             Text(model.busy ?? "请确认键盘已切换到 2.4 GHz 模式。")
                         }.frame(maxWidth:.infinity,maxHeight:.infinity)
                     }
-                }.frame(maxWidth:.infinity).frame(height:347)
-                    .background(Color(nsColor:.controlBackgroundColor),in:RoundedRectangle(cornerRadius:13))
-                    .clipShape(RoundedRectangle(cornerRadius:13))
-                    .overlay(RoundedRectangle(cornerRadius:13).stroke(Color.primary.opacity(0.09),lineWidth:1))
+                }.settingsCard()
                     .disabled(!model.canEdit && !model.needsAccess)
                 Spacer(minLength:6)
-                HStack(spacing:8) {
-                    if model.busy != nil {ProgressView().controlSize(.small)}
-                    else { Image(systemName:model.failed ? "exclamationmark.circle" : model.changed(model.page) ? "pencil.circle" : "checkmark.circle").foregroundStyle(model.failed ? Color.orange : Color.secondary) }
-                    Text(message).lineLimit(2).font(.system(size:12)).foregroundStyle(model.failed ? Color.primary : Color.secondary)
-                    Spacer(minLength:0)
-                }.frame(height:35)
+                SettingsFeedback(message: message, busy: model.busy != nil, issue: model.failed, changed: model.changed(model.page))
                 HStack {
                     if !model.online {
                         Button("重新读取"){if model.hasChanges {model.confirmRead=true} else {model.load()}}.disabled(model.busy != nil)
@@ -321,8 +286,7 @@ struct BoardView:View {
                     Button {model.confirmWrite=true} label:{Text(model.page == .settings ? "应用设置" : "应用键位映射").frame(minWidth:98)}
                         .buttonStyle(.borderedProminent).disabled(!model.canEdit || !model.changed(model.page))
                 }.controlSize(.large).padding(.top,7)
-            }.padding(.horizontal,27).padding(.top,38).padding(.bottom,24).frame(width:558)
-                .background(Color(nsColor:.windowBackgroundColor))
+            }.settingsPane()
         }.frame(width:796,height:558).ignoresSafeArea().tint(.ink)
         .alert("将\(model.page.rawValue)写入键盘？",isPresented:$model.confirmWrite) {
             Button("取消",role:.cancel){}
